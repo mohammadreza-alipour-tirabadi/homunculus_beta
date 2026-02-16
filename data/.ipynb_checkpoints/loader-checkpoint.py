@@ -1,0 +1,181 @@
+import torch
+from torch.utils.data import Dataset
+import torchvision.transforms as T
+from pathlib import Path
+from PIL import Image
+import math
+import random
+from typing import List, Tuple, Optional, Callable
+from natsort import natsorted
+class FrameVideoDataset(Dataset):
+    
+    def __init__(
+        self,
+        root_dir: str,
+        frames_per_clip: int = 16,
+        frame_size: Tuple[int, int] = (224, 224),
+        frame_crop=(224,224),
+        temporal_stride = None,
+        
+        transform: Optional[Callable] = None,
+        frame_ext: str = '',
+        label_file: Optional[str] = None,
+        pos_dist="uniform"
+    ):
+        self.root_dir = Path(root_dir)
+        self.frames_per_clip = frames_per_clip
+        self.frame_size = frame_size
+        self.temporal_stride = temporal_stride
+        self.pos_dist=pos_dist
+        self.frame_ext = frame_ext
+        self.rng=random.Random(0)
+        # Get all video folders
+        self.video_folders = natsorted([f for f in self.root_dir.iterdir() if f.is_dir()])
+        self.crop=frame_crop
+        if not self.video_folders:
+            raise ValueError(f"No video folders found in {root_dir}")
+        
+        print(f"Found {len(self.video_folders)} videos in {root_dir}")
+        
+        # Load labels if provided
+        self.labels = self._load_labels(label_file) if label_file else None
+        
+        # Cache frame counts for each video
+        self.frame_counts = self._get_frame_counts()
+        
+        # Default transform if none provided
+        if transform is None:
+            self.transform = T.Compose([
+                T.Resize(frame_size),
+               # T.ToTensor()
+                
+            ])
+        else:
+            self.transform = transform
+    
+
+    def set_epoch(self,epoch):
+        self.rng=random.Random(epoch)
+    def _get_frame_counts(self) -> List[int]:
+        """Count frames in each video folder"""
+        counts = []
+        for folder in self.video_folders:
+            frames = list(folder.glob(f"*{self.frame_ext}"))
+            #print(f"*{self.frame_ext}*")
+            counts.append(len(frames))
+            
+            # Print info for first few videos
+            if len(counts) <= 5:
+                print(f"  {folder.name}: {len(frames)} frames")
+        
+        # Summary
+        print(f"\nFrame counts: min={min(counts)}, max={max(counts)}, avg={sum(counts)/len(counts):.1f}")
+        return counts
+    
+    def _get_frame_paths(self, video_idx: int) -> List[Path]:
+        """Get sorted list of frame paths for a video"""
+        folder = self.video_folders[video_idx]
+        frame_paths = natsorted(list(folder.glob(f"*{self.frame_ext}")))
+        return frame_paths
+    
+    def _sample_frame_indices(self, total_frames: int) -> List[int]:
+        """Get indices for sampling frames"""
+        
+        indices=[]
+        if  self.temporal_stride :
+            hop_length=self.temporal_stride
+        else:
+            hop_length=self.rng.randint(1,total_frames//self.frames_per_clip)
+        # hop length is how much the frame jumps from frame to frame
+        if self.pos_dist=="uniform":
+            print("yee uniform")
+            frame_pos=self.rng.randint(0,(total_frames//hop_length)-self.frames_per_clip)
+        else:
+            frame_pos=int(math.floor(self.rng.betavariate(2, 1)*(total_frames//hop_length)-self.frames_per_clip))
+        # frame pos is what is the position of the window we start gathering the sequence from , like we wanna gather 16 frames with 3 hop length so we consider the total frames as 
+        #blocks of 3 and we choose randomly from these positions
+        start=frame_pos*hop_length
+        # the start frame is the position x window langth , self explanatory.
+        for i in range(self.frames_per_clip):
+            indices.append(i*hop_length+start)
+        #print(indices,hop_length)
+        return indices
+    
+    def __len__(self) -> int:
+        return len(self.video_folders)
+    
+    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor]:
+        """
+        Returns:
+            video: Tensor of shape (C, T, H, W) or (T, C, H, W) depending on transform
+            label: Tensor label (or -1 if no labels)
+        """
+        # Get frame paths
+        frame_paths = self._get_frame_paths(idx)
+        total_frames = len(frame_paths)
+        
+        if total_frames == 0:
+            print(f"Warning: Video {self.video_folders[idx].name} has no frames!")
+            # Return zero tensor
+            video = torch.zeros((3, self.frames_per_clip, self.frame_size[0], self.frame_size[1]))
+            label = torch.tensor(-1, dtype=torch.long)
+            return video, label
+        
+        # Sample frame indices
+        indices = self._sample_frame_indices(total_frames)
+        
+        # Load and transform frames
+        frames = []
+        for frame_idx in indices:
+            if frame_idx >= total_frames:
+                frame_idx = total_frames - 1  # Handle edge case
+            
+            # Load frame
+            img = Image.open(frame_paths[frame_idx]).convert('RGB')
+            frame = T.functional.to_tensor(img)
+            frame = frame[:self.crop[0],:self.crop[1]]
+            #print("frame shape:",frame.shape)
+            # Apply transform
+            if self.transform:
+                frame = self.transform(frame)
+            
+            frame=(frame-frame.min())/(frame.max()-frame.min())
+            frames.append(frame)
+        
+        # Stack frames along time dimension
+        # frames: list of (C, H, W) -> stack to (T, C, H, W)
+        video = torch.stack(frames, dim=0)
+        
+        # Convert to (C, T, H, W) if needed (most models expect this)
+        if video.dim() == 4 and video.shape[0] == self.frames_per_clip:
+            video = video.permute(1, 0, 2, 3)  # (T, C, H, W) -> (C, T, H, W)
+            
+        
+        return video
+    
+    def get_video_info(self, idx: int) -> dict:
+        """Get information about a specific video"""
+        folder = self.video_folders[idx]
+        frame_paths = self._get_frame_paths(idx)
+        
+        # Get sample frame dimensions
+        if frame_paths:
+            with Image.open(frame_paths[0]) as img:
+                orig_width, orig_height = img.size
+        
+        return {
+            'video_name': folder.name,
+            'num_frames': len(frame_paths),
+            'frame_size': (orig_width, orig_height) if frame_paths else (0, 0),
+            
+        }
+
+# Example 1: Basic usage
+'''dataset = FrameVideoDataset(
+        root_dir="../data/mspacman/atari_v1/screens/mspacman/",  # Your folder path
+        frames_per_clip=16,
+        frame_size=(256, 256),
+        temporal_stride=0,
+        
+    )'''
+ 
