@@ -44,3 +44,13 @@ s=0
 for p in vae.parameters():
     s+=p.numel()
 print("parameter count:",s)
+import torch
+from diffusers import AutoencoderKLWan
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+
+vae = AutoencoderKLWan.from_pretrained(
+    "../checkpoints/wanvae_14m_epoch/",
+    #"C:/Users/moham/Downloads/models/wan_21-vae2/",
+    torch_dtype=torch.float32
+).to(device)

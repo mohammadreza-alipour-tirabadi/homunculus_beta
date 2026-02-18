@@ -151,7 +151,7 @@ class FrameVideoDataset(Dataset):
             video = video.permute(1, 0, 2, 3)  # (T, C, H, W) -> (C, T, H, W)
             
         
-        return video
+        return video-0.5,self.get_video_info(idx)
     
     def get_video_info(self, idx: int) -> dict:
         """Get information about a specific video"""
@@ -165,8 +165,8 @@ class FrameVideoDataset(Dataset):
         
         return {
             'video_name': folder.name,
-            'num_frames': len(frame_paths),
-            'frame_size': (orig_width, orig_height) if frame_paths else (0, 0),
+            #'num_frames': len(frame_paths),
+            #'frame_size': (orig_width, orig_height) if frame_paths else (0, 0),
             
         }
 
