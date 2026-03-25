@@ -1,0 +1,131 @@
+# Initialize EMAs and LR bounds
+ema_alpha = 0.99
+ema_d_loss = None
+ema_g_loss = None
+min_lr_d, max_lr_d = 1e-7, 1e-4
+min_lr_g, max_lr_g = 1e-7, 1e-4
+adjust_interval = 10
+use_r1 = True
+r1_lambda = 10
+num_epochs = 20
+
+l1_weight     = 0.0
+
+lips_weight   = 0.0
+
+gan_weight    = 1  
+for epoch in range(num_epochs):
+    dataset.set_epoch(random.randint(1, 1000))
+    dataloader = DataLoader(dataset, batch_size=8, shuffle=True)
+    progress = tqdm(dataloader, desc=f"Epoch {epoch}")
+    loss_lis = []
+    
+    for i, images in enumerate(progress):
+        images = images[0].squeeze(2).to(device)
+        
+        # --- Forward through VAE ---
+        loss, recon, vq = training_step(vq_vae, images)
+        lips = loss_fn_alex(recon, images).mean()
+        
+        # =========================
+        # DISCRIMINATOR STEP
+        # =========================
+        fake_detached = recon.detach()
+        set_requires_grad(discriminator, True)
+        
+        if use_r1:
+            images.requires_grad_(True)
+        
+        real_logits = discriminator(images)
+        fake_logits = discriminator(fake_detached)
+        
+        d_loss = d_hinge_loss(real_logits, fake_logits)
+        
+        if use_r1:
+            grad_real = torch.autograd.grad(
+                outputs=real_logits.sum(), inputs=images, create_graph=True
+            )[0]
+            grad_penalty = grad_real.pow(2).view(grad_real.shape[0], -1).sum(1).mean()
+            d_loss = d_loss + 0.5 * r1_lambda * grad_penalty
+        
+        optimizer_d.zero_grad()
+        d_loss.backward()
+        optimizer_d.step()
+        
+        if use_r1:
+            images.requires_grad_(False)
+        
+        # =========================
+        # GENERATOR (VAE) STEP
+        # =========================
+        set_requires_grad(discriminator, False)
+        fake_logits = discriminator(recon)
+        gan_loss = g_hinge_loss(fake_logits)
+        
+        total_loss = (l1_weight * loss) + (lips_weight * lips) + (gan_weight * gan_loss)
+        
+        optimizer_vae.zero_grad()
+        total_loss.backward()
+        optimizer_vae.step()
+        
+        # =========================
+        # UPDATE MOVING AVERAGES
+        # =========================
+        if ema_d_loss is None:
+            ema_d_loss = d_loss.item()
+            ema_g_loss = gan_loss.item()
+        else:
+            ema_d_loss = ema_alpha * ema_d_loss + (1 - ema_alpha) * d_loss.item()
+            ema_g_loss = ema_alpha * ema_g_loss + (1 - ema_alpha) * gan_loss.item()
+        
+        # =========================
+        # ADJUST LEARNING RATES (every N steps)
+        # =========================
+        if i % adjust_interval == 0 and i > 0:
+            current_lr_d = optimizer_d.param_groups[0]['lr']
+            current_lr_g = optimizer_vae.param_groups[0]['lr']
+            
+            # Discriminator LR adjustment
+            if ema_d_loss < 0.5:
+                new_lr_d = current_lr_d * 0.9
+            elif ema_d_loss > 1.5:
+                new_lr_d = current_lr_d * 1.1
+            else:
+                new_lr_d = current_lr_d
+            
+            # Generator LR adjustment (optional)
+            if ema_g_loss > 1.0 and ema_d_loss < 0.8 :
+                new_lr_g = current_lr_g * 1.1
+            else:
+                new_lr_g = current_lr_g*0.9
+            
+            # Clip
+            new_lr_d = max(min_lr_d, min(max_lr_d, new_lr_d))
+            new_lr_g = max(min_lr_g, min(max_lr_g, new_lr_g))
+            
+            for pg in optimizer_d.param_groups:
+                pg['lr'] = new_lr_d
+            for pg in optimizer_vae.param_groups:
+                pg['lr'] = new_lr_g
+        
+        # =========================
+        # LOGGING
+        # =========================
+        if i % 49 == 0:
+            print("orig:")
+            plt_sequence(images[0].unsqueeze(1)+0.5)
+            print("recon:")
+            with torch.no_grad():
+                recon,_,_ = vq_vae(images[0].unsqueeze(0))
+                
+            plt_sequence(recon[0].unsqueeze(1)+0.5)
+        
+        progress.set_postfix({
+            "loss": total_loss.item(),
+            "gen_loss": gan_loss.item(),
+            "disc_loss": d_loss.item()
+        })
+        loss_lis.append(total_loss.item())
+    
+    print("avg loss:", sum(loss_lis)/len(loss_lis))
+    # vq_vae.save_pretrained(...)

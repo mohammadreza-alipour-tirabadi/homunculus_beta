@@ -7,6 +7,8 @@ import math
 import random
 from typing import List, Tuple, Optional, Callable
 from natsort import natsorted
+from torchvision.transforms import InterpolationMode
+import torch.nn.functional as F
 class FrameVideoDataset(Dataset):
     
     def __init__(
@@ -44,11 +46,15 @@ class FrameVideoDataset(Dataset):
         self.frame_counts = self._get_frame_counts()
         
         # Default transform if none provided
+        #mean=[1.82881173e-07, 1.50662705e-07, 3.10376712e-07]
+        #std=[0.00038973, 0.00024829 ,0.00039544]
+        mean = [0.485, 0.456, 0.406]
+        std  = [0.229, 0.224, 0.225]
         if transform is None:
             self.transform = T.Compose([
                 T.Resize(frame_size),
                # T.ToTensor()
-                
+                #T.transforms.Normalize(mean, std)
             ])
         else:
             self.transform = transform
@@ -85,13 +91,13 @@ class FrameVideoDataset(Dataset):
         if  self.temporal_stride :
             hop_length=self.temporal_stride
         else:
-            hop_length=self.rng.randint(1,total_frames//self.frames_per_clip)
+            hop_length=(self.rng.randint(4,total_frames//self.frames_per_clip)//4)*4
         # hop length is how much the frame jumps from frame to frame
         if self.pos_dist=="uniform":
             print("yee uniform")
             frame_pos=self.rng.randint(0,(total_frames//hop_length)-self.frames_per_clip)
         else:
-            frame_pos=int(math.floor(self.rng.betavariate(2, 1)*(total_frames//hop_length)-self.frames_per_clip))
+            frame_pos=int(math.floor(self.rng.betavariate(6, 2)*(total_frames//hop_length)-self.frames_per_clip))
         # frame pos is what is the position of the window we start gathering the sequence from , like we wanna gather 16 frames with 3 hop length so we consider the total frames as 
         #blocks of 3 and we choose randomly from these positions
         start=frame_pos*hop_length
@@ -138,8 +144,9 @@ class FrameVideoDataset(Dataset):
             # Apply transform
             if self.transform:
                 frame = self.transform(frame)
+                  
             
-            frame=(frame-frame.min())/(frame.max()-frame.min())
+           # frame=(frame-frame.min())/(frame.max()-frame.min())#minmax norm
             frames.append(frame)
         
         # Stack frames along time dimension
@@ -151,7 +158,7 @@ class FrameVideoDataset(Dataset):
             video = video.permute(1, 0, 2, 3)  # (T, C, H, W) -> (C, T, H, W)
             
         
-        return video-0.5,self.get_video_info(idx)
+        return video,self.get_video_info(idx)
     
     def get_video_info(self, idx: int) -> dict:
         """Get information about a specific video"""
@@ -169,7 +176,27 @@ class FrameVideoDataset(Dataset):
             #'frame_size': (orig_width, orig_height) if frame_paths else (0, 0),
             
         }
+from torch.utils.data import Dataset
+from PIL import Image
+import os
 
+class imageDataset(Dataset):
+    def __init__(self, frames_dir, transform=None):
+        self.frames_dir = frames_dir
+        self.files = natsorted(os.listdir(frames_dir))
+        self.transform = transform
+
+    def __len__(self):
+        return len(self.files)
+
+    def __getitem__(self, idx):
+        path = os.path.join(self.frames_dir, self.files[idx])
+        img = Image.open(path).convert("RGB")
+        if self.transform:
+            img = self.transform(img)
+        return img
+'''mean=[1.82881173e-07 ,1.50662705e-07, 3.10376712e-07]
+std=[0.00038973, 0.00024829 ,0.00039544]'''
 # Example 1: Basic usage
 '''dataset = FrameVideoDataset(
         root_dir="../data/mspacman/atari_v1/screens/mspacman/",  # Your folder path

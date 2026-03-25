@@ -27,3 +27,19 @@ def plt_sequence(data_point):
         plt.imshow(img, cmap='gray' if img.ndim == 2 else None)
         plt.axis('off')
         plt.show()
+from torchvision import transforms
+
+mean = [0.485, 0.456, 0.406]
+std  = [0.229, 0.224, 0.225]
+denormalize = transforms.Compose([
+        transforms.Normalize(mean=[0., 0., 0.], std=[1./s for s in std]),  # reverse std step
+        transforms.Normalize(mean=[-m for m in mean], std=[1., 1., 1.])    # reverse mean step
+    ])
+def denorm_tensor(x):
+    return denormalize(x.permute(1,0,2,3)).permute(1,0,2,3)
+
+def parameter_count(model):
+    s=0
+    for p in model.parameters():
+        s+=p.numel()
+    return s
