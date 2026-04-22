@@ -64,7 +64,7 @@ class DIT(nn.Module):
 
         # Initial projection from sinusoidal time embedding
         self.t_proj = nn.Sequential(
-            nn.Linear(self.timestep_emb_dim, self.hidden_size),
+            nn.Linear(self.timestep_emb_dim*2, self.hidden_size),
             nn.SiLU(),
             nn.Linear(self.hidden_size, self.hidden_size)
         )
@@ -129,13 +129,15 @@ class DIT(nn.Module):
 
         print(f"🔄 Loaded model from {load_dir} in eval mode")
         return model
-    def forward(self, x, t):
+    def forward(self, x, t,h):
         # Patchify
         out = self.patch_embed_layer(x)
         #print("patch_embd_out",out.shape)
         # Compute Timestep representation
         # t_emb -> (Batch, timestep_emb_dim)
         t_emb = get_time_embedding(torch.as_tensor(t).long(), self.timestep_emb_dim)
+        h_emb = get_time_embedding(torch.as_tensor(h).long(), self.timestep_emb_dim)
+        t_emb=torch.cat([t_emb,h_emb],dim=-1)
         # (Batch, timestep_emb_dim) -> (Batch, hidden_size)
         t_emb = self.t_proj(t_emb)
 

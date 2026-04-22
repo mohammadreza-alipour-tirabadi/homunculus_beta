@@ -16,8 +16,8 @@ dit_params:
   video_time : 5
   video_height : 20
   video_width : 20
-  patch_height : 5
-  patch_width : 5
+  patch_height : 1
+  patch_width : 1
   patch_time : 5
   video_channels : 2
 
@@ -28,7 +28,7 @@ dit_params:
 
 train_params:
   seed : 1111
-  dit_batch_size: 4
+  dit_batch_size: 16
   dit_epochs: 500
   num_samples: 1
   num_grid_rows: 2

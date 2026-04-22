@@ -9,6 +9,313 @@ from typing import List, Tuple, Optional, Callable
 from natsort import natsorted
 from torchvision.transforms import InterpolationMode
 import torch.nn.functional as F
+class FrameVideoDataset3(Dataset):
+    
+    def __init__(
+        self,
+        root_dir: str,
+        frames_per_clip: int = 16,
+        frame_size: Tuple[int, int] = (224, 224),
+        frame_crop=(224,224),
+        temporal_stride = None,
+        
+        transform: Optional[Callable] = None,
+        frame_ext: str = '',
+        label_file: Optional[str] = None,
+        pos_dist="uniform",
+        mask=0.1,
+        device = "cuda" if torch.cuda.is_available() else "cpu",
+        len_per_ep=1000
+    ):
+        self.root_dir = Path(root_dir)
+        self.frames_per_clip = frames_per_clip
+        self.frame_size = frame_size
+        self.frame_ext = frame_ext
+        self.len_per_ep=len_per_ep
+        self.rng=random.Random(0)
+        self.mask_threshold=mask
+        # Get all video folders
+        self.video_folders = natsorted([f for f in self.root_dir.iterdir() if f.is_dir()])
+        self.crop=frame_crop
+        if not self.video_folders:
+            raise ValueError(f"No video folders found in {root_dir}")
+        
+        print(f"Found {len(self.video_folders)} videos in {root_dir}")
+        
+        # Load labels if provided
+        self.labels = self._load_labels(label_file) if label_file else None
+        
+        # Cache frame counts for each video
+       
+        
+        # Default transform if none provided
+        #mean=[1.82881173e-07, 1.50662705e-07, 3.10376712e-07]
+        #std=[0.00038973, 0.00024829 ,0.00039544]
+        mean = [0.485, 0.456, 0.406]
+        std  = [0.229, 0.224, 0.225]
+        self.episode=None
+        self.episode_count=len(self.video_folders)
+        if transform is None:
+            self.transform = T.Compose([
+                T.Resize(frame_size),
+               # T.ToTensor()
+                #T.transforms.Normalize(mean, std)
+            ])
+        else:
+            self.transform = transform
+        self.total_frames=0
+        self.device=device
+        self.hop_length=1
+    def set_epoch(self,epoch):
+        self.rng=random.Random(epoch)
+    def set_episode(self,idx):
+        """
+        Returns:
+            video: Tensor of shape (C, T, H, W) or (T, C, H, W) depending on transform
+            label: Tensor label (or -1 if no labels)
+        """
+        # Get frame paths
+        frame_paths = self._get_frame_paths(idx)
+        
+        total_frames = len(frame_paths)
+        
+       
+        
+      
+        # Load and transform frames
+        frames = []
+        for frame_idx in range(0,total_frames,4):
+            
+            # Load frame
+            img = Image.open(frame_paths[frame_idx]).convert('RGB')
+            frame = T.functional.to_tensor(img)
+            frame = frame[:self.crop[0],:self.crop[1]]
+            #print("frame shape:",frame.shape)
+            # Apply transform
+            if self.transform:
+                frame = self.transform(frame)
+                  
+            
+           # frame=(frame-frame.min())/(frame.max()-frame.min())#minmax norm
+            frames.append(frame)
+
+            
+      
+        # Stack frames along time dimension
+        # frames: list of (C, H, W) -> stack to (T, C, H, W)
+        video = torch.stack(frames, dim=0)
+        
+        # Convert to (C, T, H, W) if needed (most models expect this)
+       
+        video = video.permute(1, 0, 2, 3)
+        self.episode=video.to(self.device)
+        self.total_frames=total_frames//4
+    
+    def _get_frame_paths(self, video_idx: int) -> List[Path]:
+        """Get sorted list of frame paths for a video"""
+        folder = self.video_folders[video_idx]
+        frame_paths = natsorted(list(folder.glob(f"*{self.frame_ext}")))
+        return frame_paths
+    
+   
+   
+    def __len__(self) -> int:
+        return self.len_per_ep
+    
+    def __getitem__ (self,idx):
+        hop_length=self.hop_length
+        #hop_length+=1
+        if  hop_length>self.episode.shape[1]//5:
+            hop_length = self.episode.shape[1]//5
+        frame_pos=math.floor(self.rng.betavariate(6, 2)*((self.total_frames//hop_length)-self.frames_per_clip))
+        start=frame_pos*hop_length
+        end=frame_pos*hop_length+hop_length*self.frames_per_clip
+        
+        vid=self.episode[:,start:end,:,:]
+        
+        seq=vid[:,::hop_length,:,:]
+        shape=list(vid.shape)
+        shape[1]=1
+        
+        im1=vid[:,:vid.shape[1]//2,:,:].mean(dim=1)
+
+        im2=vid[:,vid.shape[1]//2:,:,:].mean(dim=1)
+       
+        msk=(torch.abs(im1-im2)>0.01)
+       
+        msk=torch.logical_or(torch.logical_or(msk[0],msk[1]),msk[2])
+            
+        return seq,msk,torch.tensor(hop_length).to(self.device)
+    
+    def get_video_info(self, idx: int) -> dict:
+        """Get information about a specific video"""
+        folder = self.video_folders[idx]
+        frame_paths = self._get_frame_paths(idx)
+        
+        # Get sample frame dimensions
+        if frame_paths:
+            with Image.open(frame_paths[0]) as img:
+                orig_width, orig_height = img.size
+        
+        return {
+            'video_name': folder.name,
+            #'num_frames': len(frame_paths),
+            #'frame_size': (orig_width, orig_height) if frame_paths else (0, 0),
+            
+        }
+class FrameVideoDataset2(Dataset):
+    
+    def __init__(
+        self,
+        root_dir: str,
+        frames_per_clip: int = 16,
+        frame_size: Tuple[int, int] = (224, 224),
+        frame_crop=(224,224),
+        temporal_stride = None,
+        
+        transform: Optional[Callable] = None,
+        frame_ext: str = '',
+        label_file: Optional[str] = None,
+        pos_dist="uniform",
+        mask=0.1,
+        device = "cuda" if torch.cuda.is_available() else "cpu",
+        len_per_ep=1000
+    ):
+        self.root_dir = Path(root_dir)
+        self.frames_per_clip = frames_per_clip
+        self.frame_size = frame_size
+        self.frame_ext = frame_ext
+        self.len_per_ep=len_per_ep
+        self.rng=random.Random(0)
+        self.mask_threshold=mask
+        # Get all video folders
+        self.video_folders = natsorted([f for f in self.root_dir.iterdir() if f.is_dir()])
+        self.crop=frame_crop
+        if not self.video_folders:
+            raise ValueError(f"No video folders found in {root_dir}")
+        
+        print(f"Found {len(self.video_folders)} videos in {root_dir}")
+        
+        # Load labels if provided
+        self.labels = self._load_labels(label_file) if label_file else None
+        
+        # Cache frame counts for each video
+       
+        
+        # Default transform if none provided
+        #mean=[1.82881173e-07, 1.50662705e-07, 3.10376712e-07]
+        #std=[0.00038973, 0.00024829 ,0.00039544]
+        mean = [0.485, 0.456, 0.406]
+        std  = [0.229, 0.224, 0.225]
+        self.episode=None
+        if transform is None:
+            self.transform = T.Compose([
+                T.Resize(frame_size),
+               # T.ToTensor()
+                #T.transforms.Normalize(mean, std)
+            ])
+        else:
+            self.transform = transform
+        self.total_frames=0
+        self.device=device
+    def set_epoch(self,epoch):
+        self.rng=random.Random(epoch)
+    def set_episode(self,idx):
+        """
+        Returns:
+            video: Tensor of shape (C, T, H, W) or (T, C, H, W) depending on transform
+            label: Tensor label (or -1 if no labels)
+        """
+        # Get frame paths
+        frame_paths = self._get_frame_paths(idx)
+        
+        total_frames = len(frame_paths)
+        
+       
+        
+      
+        # Load and transform frames
+        frames = []
+        for frame_idx in range(0,total_frames,4):
+            
+            # Load frame
+            img = Image.open(frame_paths[frame_idx]).convert('RGB')
+            frame = T.functional.to_tensor(img)
+            frame = frame[:self.crop[0],:self.crop[1]]
+            #print("frame shape:",frame.shape)
+            # Apply transform
+            if self.transform:
+                frame = self.transform(frame)
+                  
+            
+           # frame=(frame-frame.min())/(frame.max()-frame.min())#minmax norm
+            frames.append(frame)
+
+            
+      
+        # Stack frames along time dimension
+        # frames: list of (C, H, W) -> stack to (T, C, H, W)
+        video = torch.stack(frames, dim=0)
+        
+        # Convert to (C, T, H, W) if needed (most models expect this)
+       
+        video = video.permute(1, 0, 2, 3)
+        self.episode=video.to(self.device)
+        self.total_frames=total_frames//4
+    
+    def _get_frame_paths(self, video_idx: int) -> List[Path]:
+        """Get sorted list of frame paths for a video"""
+        folder = self.video_folders[video_idx]
+        frame_paths = natsorted(list(folder.glob(f"*{self.frame_ext}")))
+        return frame_paths
+    
+   
+   
+    def __len__(self) -> int:
+        return self.len_per_ep
+    
+    def __getitem__ (self,hop_length):
+        hop_length+=1
+        if  hop_length>self.episode.shape[1]//5:
+            hop_length = self.episode.shape[1]//5
+        frame_pos=math.floor(self.rng.betavariate(6, 2)*((self.total_frames//hop_length)-self.frames_per_clip))
+        start=frame_pos*hop_length
+        end=frame_pos*hop_length+hop_length*self.frames_per_clip
+        
+        vid=self.episode[:,start:end,:,:]
+        
+        seq=vid[:,::hop_length,:,:]
+        shape=list(vid.shape)
+        shape[1]=1
+        msk=torch.zeros(shape).to(self.device)
+        
+        old=vid[:,:1,:,:]
+       # print(start,end)
+        for i in range(1,vid.shape[1]):
+            
+            new=vid[:,i:i+1,:,:]
+           
+            msk=torch.logical_or(msk,new-old)
+            old=new
+            
+        return seq,msk,hop_length.to(self.device)
+    
+    def get_video_info(self, idx: int) -> dict:
+        """Get information about a specific video"""
+        folder = self.video_folders[idx]
+        frame_paths = self._get_frame_paths(idx)
+        
+        # Get sample frame dimensions
+        if frame_paths:
+            with Image.open(frame_paths[0]) as img:
+                orig_width, orig_height = img.size
+        
+        return {
+            'video_name': folder.name,
+            #'num_frames': len(frame_paths),
+            #'frame_size': (orig_width, orig_height) if frame_paths else (0, 0),
+            
+        }
 class FrameVideoDataset(Dataset):
     
     def __init__(
@@ -22,7 +329,8 @@ class FrameVideoDataset(Dataset):
         transform: Optional[Callable] = None,
         frame_ext: str = '',
         label_file: Optional[str] = None,
-        pos_dist="uniform"
+        pos_dist="uniform",
+        mask=0.1
     ):
         self.root_dir = Path(root_dir)
         self.frames_per_clip = frames_per_clip
@@ -31,6 +339,7 @@ class FrameVideoDataset(Dataset):
         self.pos_dist=pos_dist
         self.frame_ext = frame_ext
         self.rng=random.Random(0)
+        self.mask_threshold=mask
         # Get all video folders
         self.video_folders = natsorted([f for f in self.root_dir.iterdir() if f.is_dir()])
         self.crop=frame_crop
@@ -105,8 +414,37 @@ class FrameVideoDataset(Dataset):
         for i in range(self.frames_per_clip):
             indices.append(i*hop_length+start)
         #print(indices,hop_length)
-        return indices
-    
+        return indices,hop_length
+    def process_msk(self, frame_paths, indices_st, indices_end):
+        total_frames = len(frame_paths)
+        mask = torch.zeros(3,175,160).to("cuda")  #Correctly initialises mask
+
+        # Pre-load all images
+        images = [Image.open(path).convert('RGB') for path in frame_paths]
+        frames = [T.functional.to_tensor(img) for img in images]
+
+        # Initialize old_frame
+        old_frame = frames[indices_st]
+        old_frame = old_frame[:self.crop[0],:self.crop[1]].to("cuda")  # Crop immediately
+
+
+        for frame_idx in range(indices_st+1,indices_end):
+            if frame_idx >= total_frames:
+                frame_idx = total_frames - 1
+
+            img = images[frame_idx]
+            frame = T.functional.to_tensor(img)
+            frame = frame[:self.crop[0],:self.crop[1]].to("cuda")
+
+            if self.transform:
+                frame = self.transform(frame)
+
+            # Efficient comparison
+            diff = frame - old_frame
+            mask = torch.logical_or(mask, (diff > self.mask_threshold).to(old_frame.dtype))  # Use to(old_frame.dtype)
+            old_frame = frame
+
+        return mask
     def __len__(self) -> int:
         return len(self.video_folders)
     
@@ -128,8 +466,8 @@ class FrameVideoDataset(Dataset):
             return video, label
         
         # Sample frame indices
-        indices = self._sample_frame_indices(total_frames)
-        
+        indices,hop = self._sample_frame_indices(total_frames)
+        indices_st,indices_end=indices[0],indices[-1]
         # Load and transform frames
         frames = []
         for frame_idx in indices:
@@ -148,7 +486,9 @@ class FrameVideoDataset(Dataset):
             
            # frame=(frame-frame.min())/(frame.max()-frame.min())#minmax norm
             frames.append(frame)
-        
+
+            
+        mask=self.process_msk(frame_paths,indices_st,indices_end)
         # Stack frames along time dimension
         # frames: list of (C, H, W) -> stack to (T, C, H, W)
         video = torch.stack(frames, dim=0)
@@ -158,7 +498,7 @@ class FrameVideoDataset(Dataset):
             video = video.permute(1, 0, 2, 3)  # (T, C, H, W) -> (C, T, H, W)
             
         
-        return video,self.get_video_info(idx)
+        return video,self.get_video_info(idx),hop,((mask.to(torch.float)).mean(dim=0)>0).to(torch.float)
     
     def get_video_info(self, idx: int) -> dict:
         """Get information about a specific video"""
