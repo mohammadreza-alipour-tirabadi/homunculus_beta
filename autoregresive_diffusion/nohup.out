@@ -1,0 +1,21 @@
+{'diffusion_params': {'num_timesteps': 1000, 'beta_start': 0.0001, 'beta_end': 0.02}, 'dit_params': {'patch_size': 2, 'num_layers': 12, 'hidden_size': 768, 'num_heads': 24, 'head_dim': 64, 'timestep_emb_dim': 768, 'video_time': 5, 'video_height': 20, 'video_width': 20, 'patch_height': 2, 'patch_width': 2, 'patch_time': 1, 'video_channels': 4}, 'train_params': {'seed': 1111, 'dit_batch_size': 4, 'dit_epochs': 500, 'num_samples': 1, 'num_grid_rows': 2, 'dit_lr': 0.0002, 'dit_acc_steps': 1, 'max_steps': 1388010}}
+🔄 Loaded model from ../checkpoints/vanilla_vae_latent4_84/ in eval mode
+Found 382 videos in ../../atari_v1/screens/mspacman/
+Found 382 videos in ../../atari_v1/screens/mspacman/
+num decayed parameter tensors: 65, with 158,687,232 parameters
+num non-decayed parameter tensors: 65, with 169,744 parameters
+using fused AdamW: False
+loaded checkpoint
+Train loss: 15.2507
+Traceback (most recent call last):
+  File "/vol/hd1/users/kherad/alipour/homunculus_beta/autoregresive_diffusion/auto_diffusion_train_resume.py", line 339, in <module>
+    scaler.scale(loss).backward()
+  File "/vol/hd1/users/kherad/alipour/achar/lib/python3.12/site-packages/torch/_tensor.py", line 626, in backward
+    torch.autograd.backward(
+  File "/vol/hd1/users/kherad/alipour/achar/lib/python3.12/site-packages/torch/autograd/__init__.py", line 340, in backward
+    grad_tensors_ = _make_grads(tensors, grad_tensors_, is_grads_batched=False)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/vol/hd1/users/kherad/alipour/achar/lib/python3.12/site-packages/torch/autograd/__init__.py", line 196, in _make_grads
+    out_numel_is_1 = out.numel() == 1
+                     ^^^^^^^^^^^
+KeyboardInterrupt
