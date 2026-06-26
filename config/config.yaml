@@ -8,18 +8,18 @@ diffusion_params:
 dit_params:
 
   patch_size : 2
-  num_layers : 16
-  hidden_size : 192
+  num_layers : 12
+  hidden_size : 768
   num_heads : 24
   head_dim : 64
-  timestep_emb_dim : 192
+  timestep_emb_dim : 768
   video_time : 5
   video_height : 20
   video_width : 20
   patch_height : 2
   patch_width : 2
   patch_time : 1
-  video_channels : 2
+  video_channels : 4
 
 
 
@@ -33,5 +33,6 @@ train_params:
   num_samples: 1
   num_grid_rows: 2
   dit_lr: 0.0002
-  dit_acc_steps: 16
+  dit_acc_steps: 1
+  max_steps : 800000
 

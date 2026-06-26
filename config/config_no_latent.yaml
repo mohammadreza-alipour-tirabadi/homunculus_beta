@@ -8,17 +8,17 @@ diffusion_params:
 dit_params:
 
   patch_size : 2
-  num_layers : 16
-  hidden_size : 192
+  num_layers : 12
+  hidden_size : 384
   num_heads : 24
   head_dim : 64
-  timestep_emb_dim : 192
+  timestep_emb_dim : 384
   video_time : 5
   video_height : 160
   video_width : 160
-  patch_height : 20
-  patch_width : 20
-  patch_time : 1
+  patch_height : 10
+  patch_width : 10
+  patch_time : 5
   video_channels : 3
 
 
@@ -27,11 +27,15 @@ dit_params:
 
 
 train_params:
+    
   seed : 1111
-  dit_batch_size: 16
-  dit_epochs: 500
+  dit_batch_size: 32
+
   num_samples: 1
   num_grid_rows: 2
-  dit_lr: 0.0002
-  dit_acc_steps: 16
 
+  dit_acc_steps: 16
+  max_steps : 150000
+  gpu : 1
+  result_dir : ../experiments/DiT_50m_nolatent_low_lr/
+  checkpoint_dir : ../checkpoints/DiT_50m_no_latent_low_lr/

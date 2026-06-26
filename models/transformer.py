@@ -155,7 +155,7 @@ class DIT(nn.Module):
 
         print(f"🔄 Loaded model from {load_dir} in eval mode")
         return model
-    def forward(self, x, t,h):
+    def forward(self, x, t,h,mask=None):
         # Patchify
         out = self.patch_embed_layer(x)
         #print("patch_embd_out",out.shape)
@@ -169,7 +169,7 @@ class DIT(nn.Module):
 
         # Go through the transformer layers
         for layer in self.layers:
-            out = layer(out, t_emb)
+            out = layer(out, t_emb,mask=mask)
 
         # Shift and scale predictions for output normalization
         pre_mlp_shift, pre_mlp_scale = self.adaptive_norm_layer(t_emb).chunk(2, dim=1)

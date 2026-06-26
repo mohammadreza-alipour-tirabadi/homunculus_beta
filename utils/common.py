@@ -30,12 +30,12 @@ def plt_sequence(data_point):
         plt.show()
 from torchvision import transforms
 
-mean = [0.485, 0.456, 0.406]
+'''mean = [0.485, 0.456, 0.406]
 std  = [0.229, 0.224, 0.225]
 denormalize = transforms.Compose([
         transforms.Normalize(mean=[0., 0., 0.], std=[1./s for s in std]),  # reverse std step
         transforms.Normalize(mean=[-m for m in mean], std=[1., 1., 1.])    # reverse mean step
-    ])
+    ])'''
 def denorm_tensor(x):
     return denormalize(x.permute(1,0,2,3)).permute(1,0,2,3)
 
@@ -49,12 +49,12 @@ import torch
 import torchvision
 from torchvision.utils import make_grid
 from tqdm.notebook import tqdm
-def sample_diffusion(model, scheduler, path, vae,xt,hops):
+def sample_diffusion(model, scheduler, path, vae,xt,hops,device="cuda"):
     _,_,T,_,_=xt.shape
     if not os.path.exists(path):
         os.mkdir(path)
     xt[:,:,1:4,:,:]=torch.randn_like(xt)[:,:,1:T-1,:,:]
-    device = 'cuda'  # Ensure you're using GPU; change to 'cpu' if needed
+    device = device  # Ensure you're using GPU; change to 'cpu' if needed
     print(xt.shape)
     im_size = 20
     #xt = torch.randn(1, 2, 5, 20, 20).to(device)
@@ -97,3 +97,393 @@ def sample_diffusion(model, scheduler, path, vae,xt,hops):
                 
                 img.save(os.path.join(path, f' x0_{i}.png'))
                 img.close()
+import os
+import torch
+import torchvision
+from torchvision.utils import make_grid
+def sample_diffusion_no_latent(model, scheduler, path, xt, hops, device_samp="cuda:1"):
+    _, C, T, H, W = xt.shape   # C is now 4
+    if not os.path.exists(path):
+        os.mkdir(path)
+
+    # Randomise middle frames (indices 1,2,3 if T=5)
+    xt[:, :, 1:4, :, :] = torch.randn_like(xt)[:, :, 1:T-1, :, :]
+
+    print(xt.shape)
+    im_size = H  # assuming square images
+
+    for i in reversed(range(1000)):
+        with torch.no_grad():
+            noise_pred = model(xt, torch.ones(xt.shape[0]).to(device_samp) * i, hops)
+
+            xt_prim, x0_pred = scheduler.sample_prev_timestep(
+                xt[:, :, 1:T-1, :, :],
+                noise_pred[:, :, 1:T-1, :, :],
+                torch.as_tensor(i).to(device_samp)
+            )
+            xt[:, :, 1:4, :, :] = xt_prim
+
+            # Save intermediate results
+            if i % 100 == 0 or i % 999 == 0:
+                # ----- Latent visualization (directly from xt) -----
+                ims = torch.clamp(xt.detach(), -1., 1.).cpu()  # (B, C, T, H, W)
+
+                # If latents have 4 channels, use them directly (RGBA).
+                # If they have 3 channels, add an alpha channel (zero) to form RGBA.
+                # Otherwise fall back to taking the first 3 channels as RGB.
+                if C == 4:
+                    # Already 4 channels: RGBA
+                    ims_vis = ims
+                elif C == 3:
+                    # Add a fully transparent alpha channel
+                    alpha = torch.zeros((len(ims), 1, T, H, W))
+                    ims_vis = torch.cat([ims, alpha], dim=1)
+                else:
+                    # Use only the first 3 channels as RGB (ignore extra channels)
+                    ims_vis = ims[:, :3, ...]
+
+                rearranged = rearrange(ims_vis, "b c t h w -> (b t) c h w")
+                # Scale from [-1,1] to [0,1] and clamp
+                ims_final = torch.clamp((rearranged + 1) /2, 0., 1.)
+
+                grid = make_grid(ims_final, nrow=5)
+                img = torchvision.transforms.ToPILImage()(grid)
+                img.save(os.path.join(path, f' latent x0_{i}.png'))
+                img.close()
+
+def sample_diffusion_4latent_temp(model, scheduler, path, vae, xt, hops, device_samp="cuda:1"):
+    _, C, T, H, W = xt.shape   # C is now 4
+    if not os.path.exists(path):
+        os.mkdir(path)
+
+    # Randomise middle frames (indices 1,2,3 if T=5)
+    xt[:, :, 1:4, :, :] = torch.randn_like(xt)[:, :, 1:T-1, :, :]
+
+    print(xt.shape)
+    im_size = H  # assuming square images
+    
+    for i in reversed(range(1000)):
+        with torch.no_grad():
+            noise_pred = model(xt, torch.ones(xt.shape[0]).to(device_samp) * i, hops)
+
+            xt_prim, x0_pred = scheduler.sample_prev_timestep(
+                xt[:, :, 1:T-1, :, :],
+                noise_pred[:, :, 1:T-1, :, :],
+                torch.as_tensor(i).to(device_samp)
+            )
+            xt[:, :, 1:4, :, :] = xt_prim
+
+            # Save intermediate results
+            if i % 100 == 0 or i % 999 == 0:
+                # ----- Latent visualization (directly from xt) -----
+                ims=xt.clone()
+                for j in range(1,4):
+                    ims[:,:,j:j+1,:,:]=ims[:,:,j-1:j+1,:,:].sum(dim=2,keepdim=True)
+                ims = torch.clamp(ims.detach(), -1., 1.).cpu()  # (B, C, T, H, W)
+
+                # If latents have 4 channels, use them directly (RGBA).
+                # If they have 3 channels, add an alpha channel (zero) to form RGBA.
+                # Otherwise fall back to taking the first 3 channels as RGB.
+                if C == 4:
+                    # Already 4 channels: RGBA
+                    ims_vis = ims
+                elif C == 3:
+                    # Add a fully transparent alpha channel
+                    alpha = torch.zeros((len(ims), 1, T, H, W))
+                    ims_vis = torch.cat([ims, alpha], dim=1)
+                else:
+                    # Use only the first 3 channels as RGB (ignore extra channels)
+                    ims_vis = ims[:, :3, ...]
+
+                rearranged = rearrange(ims_vis, "b c t h w -> (b t) c h w")
+                # Scale from [-1,1] to [0,1] and clamp
+                ims_final = torch.clamp((rearranged + 1) /2, 0., 1.)
+
+                grid = make_grid(ims_final, nrow=5)
+                img = torchvision.transforms.ToPILImage()(grid)
+                img.save(os.path.join(path, f' latent x0_{i}.png'))
+                img.close()
+
+                # ----- Decoded image (VAE output) -----
+                latents = rearrange(xt, "b c t h w -> (b t) c h w").detach().cpu() * 6
+                ims_decoded = vae.decoder(latents.to(device_samp))
+
+                ims_final_dec = torch.clamp((ims_decoded.detach().cpu() + 1)/2, 0., 1.)
+                grid = make_grid(ims_final_dec, nrow=5)
+                img = torchvision.transforms.ToPILImage()(grid)
+                img.save(os.path.join(path, f' x0_{i}.png'))
+                img.close()                
+
+
+import os
+import torch
+import torchvision
+from torchvision.utils import make_grid
+from tqdm.notebook import tqdm
+def sample_diffusion_autoreg(model, scheduler, path, vae, xt, hops, base_mask=None,device_samp="cuda:1"):
+    _, C, T, H, W = xt.shape   # C is now 4
+    if not os.path.exists(path):
+        os.mkdir(path)
+
+    # Randomise middle frames (indices 1,2,3 if T=5)
+    xt[:, :, 1:4, :, :] = torch.randn_like(xt)[:, :, 1:T-1, :, :]
+
+    print(xt.shape)
+    im_size = H  # assuming square images
+    for reg_step in range(1,T-1):
+        for i in reversed(range(1000)):
+            with torch.no_grad():
+                #print(xt.shape,hops.shape,base_mask.shape)
+                noise_pred = model(xt,torch.ones(xt.shape[0]).to(device_samp)*i,hops,base_mask[reg_step-1:reg_step,:,:,:])
+                
+                xt_prim, x0_pred = scheduler.sample_prev_timestep(xt[:,:,reg_step:reg_step+1,:,:], noise_pred[:,:,reg_step:reg_step+1,:,:], torch.as_tensor(i).to(device_samp))
+                xt[:,:,reg_step:reg_step+1,:,:]=xt_prim
+    
+                # Save intermediate results
+               
+                    # ----- Latent visualization (directly from xt) -----
+        ims = torch.clamp(xt.detach(), -1., 1.).cpu()  # (B, C, T, H, W)
+    
+        # If latents have 4 channels, use them directly (RGBA).
+        # If they have 3 channels, add an alpha channel (zero) to form RGBA.
+        # Otherwise fall back to taking the first 3 channels as RGB.
+        if C == 4:
+            # Already 4 channels: RGBA
+            ims_vis = ims
+        elif C == 3:
+            # Add a fully transparent alpha channel
+            alpha = torch.zeros((len(ims), 1, T, H, W))
+            ims_vis = torch.cat([ims, alpha], dim=1)
+        else:
+            # Use only the first 3 channels as RGB (ignore extra channels)
+            ims_vis = ims[:, :3, ...]
+    
+        rearranged = rearrange(ims_vis, "b c t h w -> (b t) c h w")
+        # Scale from [-1,1] to [0,1] and clamp
+        ims_final = torch.clamp((rearranged + 1) /2, 0., 1.)
+        print(ims_final.shape)
+        grid = make_grid(ims_final, nrow=5)
+        img = torchvision.transforms.ToPILImage()(grid)
+        img.save(os.path.join(path, f' latent x0_{reg_step}.png'))
+        img.close()
+    
+        # ----- Decoded image (VAE output) -----
+        latents = rearrange(xt, "b c t h w -> (b t) c h w").detach().cpu() * 6
+        ims_decoded = vae.decoder(latents.to(device_samp))
+    
+        ims_final_dec = torch.clamp((ims_decoded.detach().cpu() + 1)/2, 0., 1.)
+        grid = make_grid(ims_final_dec, nrow=5)
+        img = torchvision.transforms.ToPILImage()(grid)
+        img.save(os.path.join(path, f' x0_{reg_step}.png'))
+        img.close()
+
+
+
+
+
+
+
+def sample_diffusion_4latent(model, scheduler, path, vae, xt, hops, device_samp="cuda:1"):
+    _, C, T, H, W = xt.shape   # C is now 4
+    if not os.path.exists(path):
+        os.mkdir(path)
+
+    # Randomise middle frames (indices 1,2,3 if T=5)
+    xt[:, :, 1:4, :, :] = torch.randn_like(xt)[:, :, 1:T-1, :, :]
+
+    print(xt.shape)
+    im_size = H  # assuming square images
+
+    for i in reversed(range(1000)):
+        with torch.no_grad():
+            noise_pred = model(xt, torch.ones(xt.shape[0]).to(device_samp) * i, hops)
+
+            xt_prim, x0_pred = scheduler.sample_prev_timestep(
+                xt[:, :, 1:T-1, :, :],
+                noise_pred[:, :, 1:T-1, :, :],
+                torch.as_tensor(i).to(device_samp)
+            )
+            xt[:, :, 1:4, :, :] = xt_prim
+
+            # Save intermediate results
+            if i % 100 == 0 or i % 999 == 0:
+                # ----- Latent visualization (directly from xt) -----
+                ims = torch.clamp(xt.detach(), -1., 1.).cpu()  # (B, C, T, H, W)
+
+                # If latents have 4 channels, use them directly (RGBA).
+                # If they have 3 channels, add an alpha channel (zero) to form RGBA.
+                # Otherwise fall back to taking the first 3 channels as RGB.
+                if C == 4:
+                    # Already 4 channels: RGBA
+                    ims_vis = ims
+                elif C == 3:
+                    # Add a fully transparent alpha channel
+                    alpha = torch.zeros((len(ims), 1, T, H, W))
+                    ims_vis = torch.cat([ims, alpha], dim=1)
+                else:
+                    # Use only the first 3 channels as RGB (ignore extra channels)
+                    ims_vis = ims[:, :3, ...]
+
+                rearranged = rearrange(ims_vis, "b c t h w -> (b t) c h w")
+                # Scale from [-1,1] to [0,1] and clamp
+                ims_final = torch.clamp((rearranged + 1) /2, 0., 1.)
+
+                grid = make_grid(ims_final, nrow=5)
+                img = torchvision.transforms.ToPILImage()(grid)
+                img.save(os.path.join(path, f' latent x0_{i}.png'))
+                img.close()
+
+                # ----- Decoded image (VAE output) -----
+                latents = rearrange(xt, "b c t h w -> (b t) c h w").detach().cpu() * 6
+                ims_decoded = vae.decoder(latents.to(device_samp))
+
+                ims_final_dec = torch.clamp((ims_decoded.detach().cpu() + 1)/2, 0., 1.)
+                grid = make_grid(ims_final_dec, nrow=5)
+                img = torchvision.transforms.ToPILImage()(grid)
+                img.save(os.path.join(path, f' x0_{i}.png'))
+                img.close()
+#Mean= torch.tensor([-0.4336,  0.4225, -0.2880])
+#Std=torch.tensor([2.8167, 1.3764, 1.7113])
+Mean=torch.tensor([-0.3267,  0.2832,  0.2116])
+Std=torch.tensor([1.7527, 2.0345, 1.2003])
+def denormalize_latents(latents, mean, std):
+    """Denormalize latents of shape (B, C, H, W)."""
+    m = mean.view(1, -1, 1, 1)
+    s = std.view(1, -1, 1, 1)
+    return latents * s + m
+                
+import os
+import torch
+import torchvision
+from torchvision.utils import make_grid
+from tqdm.notebook import tqdm
+def sample_diffusion_autoreg2(model, scheduler, path, vae, xt, hops, base_mask=None,device_samp="cuda:1"):
+    _, C, T, H, W = xt.shape   # C is now 4
+    if not os.path.exists(path):
+        os.mkdir(path)
+
+    # Randomise middle frames (indices 1,2,3 if T=5)
+    xt[:, :, 1:4, :, :] = torch.randn_like(xt)[:, :, 1:T-1, :, :]
+
+    print(xt.shape)
+    im_size = H  # assuming square images
+    for reg_step in range(1,T-1):
+        
+        for i in reversed(range(1000)):
+            with torch.no_grad():
+                #print(xt.shape,hops.shape,base_mask.shape)
+                noise_pred = model(xt,torch.ones(xt.shape[0]).to(device_samp)*i,hops,base_mask[reg_step-1:reg_step,:,:,:])
+                
+                xt_prim, x0_pred = scheduler.sample_prev_timestep(xt[:,:,reg_step:reg_step+1,:,:], noise_pred[:,:,reg_step:reg_step+1,:,:],torch.as_tensor(i).to(device_samp))
+                xt[:,:,reg_step:reg_step+1,:,:]=xt_prim
+        
+                # Save intermediate results
+               
+                    # ----- Latent visualization (directly from xt) -----
+        #ims = torch.clamp(xt.detach(), -1., 1.).cpu()  # (B, C, T, H, W)
+    
+        # If latents have 4 channels, use them directly (RGBA).
+        # If they have 3 channels, add an alpha channel (zero) to form RGBA.
+        # Otherwise fall back to taking the first 3 channels as RGB.
+        
+            # Already 4 channels: RGBA
+        ims_vis = xt.clone()
+        
+            
+        rearranged = rearrange(ims_vis, "b c t h w -> (b t) c h w")
+        # Scale from [-1,1] to [0,1] and clamp
+        ims_final = torch.clamp((rearranged + 1) /2, 0., 1.)
+        print(ims_final.shape)
+        grid = make_grid(ims_final, nrow=5)
+        img = torchvision.transforms.ToPILImage()(grid)
+        img.save(os.path.join(path, f' latent x0_{reg_step}.png'))
+        img.close()
+    
+        # ----- Decoded image (VAE output) -----
+        latents = denormalize_latents( rearrange(xt, "b c t h w -> (b t) c h w").detach().cpu(),Mean, Std) 
+        ims_decoded = vae.decoder(latents.to(device_samp))
+    
+        ims_final_dec = torch.clamp((ims_decoded.detach().cpu() + 1)/2, 0., 1.)
+        grid = make_grid(ims_final_dec, nrow=5)
+        img = torchvision.transforms.ToPILImage()(grid)
+        img.save(os.path.join(path, f' x0_{reg_step}.png'))
+        img.close()
+    return ims_vis
+
+
+import math
+import torch
+import matplotlib.pyplot as plt
+
+def plt_sequence_L(data_point):
+    """
+    data_point: torch.Tensor of shape (B, C, T, H, W)
+                Values expected in [0, 1] (will be clamped).
+    """
+    data_point = torch.clamp(data_point, min=0.0, max=1.0)
+    B, C, T, H, W = data_point.shape
+
+    if T > 1:
+        # Create a subplot grid: B rows (sequences) × T columns (time steps)
+        fig, axes = plt.subplots(B, T, figsize=(T * 2, B * 2))
+        # Make axes always 2D for uniform indexing
+        if B == 1:
+            axes = axes.reshape(1, -1)
+        if T == 1:
+            axes = axes.reshape(-1, 1)
+
+        for i in range(B):          # sequence index
+            for j in range(T):      # time step
+                # Extract frame: shape (C, H, W)
+                frame = data_point[i, :, j, :, :].detach().cpu()
+                if C == 1:
+                    # Grayscale: squeeze channel dim → (H, W)
+                    img = frame.squeeze(0).numpy()
+                    axes[i, j].imshow(img, cmap='gray', vmin=0, vmax=1)
+                elif C == 3:
+                    # RGB: permute to (H, W, C)
+                    img = frame.permute(1, 2, 0).numpy()
+                    axes[i, j].imshow(img, vmin=0, vmax=1)
+                else:
+                    raise ValueError(f"Unsupported number of channels: {C}")
+                axes[i, j].axis('off')
+        plt.tight_layout()
+        plt.show()
+
+    else:   # T == 1: only one frame per sequence → show as still images
+        # Shape becomes (B, C, H, W) after squeezing T
+        imgs = data_point.squeeze(2).detach().cpu()   # (B, C, H, W)
+
+        if B == 1:
+            # Single image
+            img = imgs[0]  # (C, H, W)
+            if C == 1:
+                img = img.squeeze(0).numpy()
+                plt.imshow(img, cmap='gray', vmin=0, vmax=1)
+            else:
+                img = img.permute(1, 2, 0).numpy()
+                plt.imshow(img, vmin=0, vmax=1)
+            plt.axis('off')
+            plt.show()
+        else:
+            # Grid of still images
+            cols = int(math.sqrt(B))
+            rows = math.ceil(B / cols)
+            fig, axes = plt.subplots(rows, cols, figsize=(cols * 2, rows * 2))
+            axes = axes.flatten()
+            for idx in range(B):
+                img = imgs[idx]  # (C, H, W)
+                if C == 1:
+                    img_show = img.squeeze(0).numpy()
+                    axes[idx].imshow(img_show, cmap='gray', vmin=0, vmax=1)
+                else:
+                    img_show = img.permute(1, 2, 0).numpy()
+                    axes[idx].imshow(img_show, vmin=0, vmax=1)
+                axes[idx].axis('off')
+            # Hide unused subplots
+            for idx in range(B, len(axes)):
+                axes[idx].axis('off')
+            plt.tight_layout()
+            plt.show()
+
+

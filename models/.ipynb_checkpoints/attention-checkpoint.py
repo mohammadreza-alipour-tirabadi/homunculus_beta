@@ -29,8 +29,24 @@ class Attention(nn.Module):
         nn.init.constant_(self.qkv_proj.bias, 0)
         nn.init.xavier_uniform_(self.output_proj[0].weight)
         nn.init.constant_(self.output_proj[0].bias, 0)
-
-    def forward(self, x):
+    def forward(self, x, mask=None):
+        B, N = x.shape[:2]
+        qkv = self.qkv_proj(x)
+        q, k, v = qkv.split(self.att_dim, dim=-1)
+        
+        q = rearrange(q, 'b n (h d) -> b h n d', h=self.n_heads)
+        k = rearrange(k, 'b n (h d) -> b h n d', h=self.n_heads)
+        v = rearrange(v, 'b n (h d) -> b h n d', h=self.n_heads)
+        
+        # Use PyTorch's fused/memory‑efficient implementation.
+        # FlashAttention will be used automatically if the hardware supports it.
+        out = torch.nn.functional.scaled_dot_product_attention(
+            q, k, v, attn_mask=mask, dropout_p=0.0, is_causal=False
+        )
+        
+        out = rearrange(out, 'b h n d -> b n (h d)')
+        return self.output_proj(out)
+    '''def forward(self, x):
         #  Converting to Attention Dimension
         ######################################################
         # Batch Size x Number of Patches x Dimension
@@ -75,4 +91,4 @@ class Attention(nn.Module):
         out = self.output_proj(out)
         ##########################################################
 
-        return out
+        return out'''

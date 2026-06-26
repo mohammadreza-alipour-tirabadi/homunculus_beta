@@ -56,16 +56,20 @@ class TransformerLayer(nn.Module):
 
         nn.init.constant_(self.adaptive_norm_layer[-1].weight, 0)
         nn.init.constant_(self.adaptive_norm_layer[-1].bias, 0)
-
-    def forward(self, x, condition):
+    def forward(self, x, condition, mask=None):
         scale_shift_params = self.adaptive_norm_layer(condition).chunk(6, dim=1)
         (pre_attn_shift, pre_attn_scale, post_attn_scale,
          pre_mlp_shift, pre_mlp_scale, post_mlp_scale) = scale_shift_params
+    
         out = x
         attn_norm_output = (self.att_norm(out) * (1 + pre_attn_scale.unsqueeze(1))
                             + pre_attn_shift.unsqueeze(1))
-        out = out + post_attn_scale.unsqueeze(1) * self.attn_block(attn_norm_output)
+        # Pass the mask to attention
+        out = out + post_attn_scale.unsqueeze(1) * self.attn_block(attn_norm_output, mask=mask)
+    
         mlp_norm_output = (self.ff_norm(out) * (1 + pre_mlp_scale.unsqueeze(1)) +
                            pre_mlp_shift.unsqueeze(1))
         out = out + post_mlp_scale.unsqueeze(1) * self.mlp_block(mlp_norm_output)
         return out
+
+    
