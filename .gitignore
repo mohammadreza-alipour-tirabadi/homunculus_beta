@@ -1,0 +1,8 @@
+.ipynb_checkpoints/
+__pycache__/
+*.pth
+checkpoints/
+samples/
+agents2/
+evaluation/
+cp/
