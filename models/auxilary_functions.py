@@ -71,104 +71,125 @@ from torch.utils.data import TensorDataset, DataLoader
 
 import torch
 
-def generate_masks(patterns):
-    """
-    Args:
-        patterns: torch.Tensor of shape (B, N) with binary values (0/1)
-                  (or shape (N,) for a single pattern)
-    Returns:
-        masks: torch.Tensor of shape (B, N, N) (or (N, N) for single)
-    """
-    if patterns.dim() == 1:
-        patterns = patterns.unsqueeze(0)  # make it a batch of 1
-    
-    B, N = patterns.shape
-    # Expand pattern to (B, N, N): copy pattern N times along rows
-    pattern_expanded = patterns.unsqueeze(1).expand(B, N, N)
-    
-    # Identity matrix of size N
-    eye = torch.eye(N, device=patterns.device, dtype=torch.bool)
-    # Unsqueeze to broadcast batch dimension
-    eye = eye.unsqueeze(0)  # shape (1, N, N)
-    
-    # Logical OR (1 | 0 = 1, 0 | 1 = 1, 1 | 1 = 1)
-    masks = (pattern_expanded.bool() | eye).int()
-    
-    # If input was 1D, return 2D mask
-    if masks.shape[0] == 1 and patterns.shape[0] == 1:
-        masks = masks.squeeze(0)
-    
-    return masks
 
-def rectified_flow_loss(model: nn.Module, x1: torch.Tensor, hops,r,loss_weighting="sd3",device="cuda") -> torch.Tensor:
+
+def sample_frame_mask(b, num_frames, device, args):
     """
-    x1: clean data batch, shape (B, ...)
-    hops: hopsitioning passed straight through to the model (text embeds,
-          class labels, or None)
+    Returns:
+        active_mask: (B, T) bool — the single frame being denoised at level t
+                     (all frames simultaneously, in the 'joint' scenario)
+        attn_mask:   (B, T) bool — True = clean or active (real content, attend to it)
+                                    False = future (zeroed content, exclude from attention)
     """
-    
-    b = x1.shape[0]
-    mask_shape=torch.randint(0,2,(b,4)).to(device)
-    
-   
-   
-    
-    mask=generate_masks(mask_shape).repeat_interleave(100,dim=-1).to(device).repeat_interleave(100,dim=-2)
-    #plt_sequence_L(mask[0].view(1,1,1,400,400))
-    mask=torch.cat([torch.ones_like(mask)[:,:,:1].to(device),mask],dim=-1).to(device)
-    mask=torch.cat([torch.zeros_like(mask)[:,:1,:].to(device),mask],dim=-2).to(device)# random binary mask
-    #print(mask[0])
-    
-    #chosen_to_noise=torch.cat([torch.zeros(b,1).to(device),chosen_to_noise],dim=-1).to(device)
-    
+    scenario = torch.multinomial(
+        torch.tensor([args.p_joint, args.p_prefix, args.p_interp], device=device),
+        num_samples=b, replacement=True,
+    )  # 0=joint, 1=prefix(AR), 2=causal interp
+
+    attn_mask   = torch.zeros(b, num_frames, dtype=torch.bool, device=device)
+    active_mask = torch.zeros(b, num_frames, dtype=torch.bool, device=device)
+    frame_idx = torch.arange(num_frames, device=device).unsqueeze(0)  # (1, T)
+
+    # --- joint: every frame is active, all attend to each other ---
+    is_joint = scenario == 0
+    attn_mask[is_joint]   = True
+    active_mask[is_joint] = True
+
+    # --- prefix / autoregressive: frames < k clean, frame k active,
+    #     frames > k future (excluded from attention) ---
+    is_prefix = scenario == 1
+    if is_prefix.any():
+        k = torch.randint(0, num_frames, (b,), device=device)  # k=0 -> no context yet
+        clean  = frame_idx < k.unsqueeze(1)
+        active = frame_idx == k.unsqueeze(1)
+        attn_mask[is_prefix]   = (clean | active)[is_prefix]
+        active_mask[is_prefix] = active[is_prefix]
+
+    # --- causal interpolation: frame 0 and T-1 always clean anchors;
+    #     middle frames fill left-to-right; k middle frames already clean,
+    #     next middle frame is active, rest stay future ---
+    is_interp = scenario == 2
+    if is_interp.any():
+        num_middle = num_frames - 2
+        k = torch.randint(0, num_middle, (b,), device=device)
+        anchor       = (frame_idx == 0) | (frame_idx == num_frames - 1)
+        middle_clean = (frame_idx >= 1) & (frame_idx < 1 + k.unsqueeze(1))
+        middle_active = (frame_idx >= 1) & (frame_idx == 1 + k.unsqueeze(1))
+        attn_mask[is_interp]   = (anchor | middle_clean | middle_active)[is_interp]
+        active_mask[is_interp] = middle_active[is_interp]
+
+    return active_mask, attn_mask
+
+from dataclasses import dataclass
+
+@dataclass
+class RFLossArgs:
+    # --- timestep sampling (existing, used per-frame now) ---
+    t_sampling: str = "logit_normal"   # or "uniform" — see note below
+    t_mean: float = 0.0                # only used by logit_normal
+    t_std: float = 1.0                 # only used by logit_normal
+
+    # --- loss weighting ---
+    loss_weighting: str = "none"       # "none" or "sd3" — see caveat below
+
+    # --- frame-conditioning scenario mix (must sum to 1.0) ---
+    p_joint: float = 0.3               # generate all 4 frames, no context
+    p_prefix: float = 0.5              # autoregressive: first k given, rest generated
+    p_interp: float = 0.2              # interpolation: first+last given, middle generated
+
+    # --- conditioning-frame noise augmentation ---
+    cond_noise_max: float = 0.05       # 0.0 = perfectly clean context frames
+def rectified_flow_loss(model: nn.Module, x1: torch.Tensor, cond, r,args= RFLossArgs) -> torch.Tensor:
+    """
+    x1: (B, T, C, H, W) clean video clip, T == num_frames
+    model: accepts (x_t, t, cond, attn_mask) where
+        x_t       -> (B, T, C, H, W): clean frames as-is, active frame noised
+                     at level t, future frames zeroed out
+        t         -> (B,) single scalar noise level per video
+        attn_mask -> (B, T) bool, True = valid token (clean or active) for
+                     the DiT's attention to use, False = masked out (future)
+    """
+    b,c, t_frames,h,w = x1.shape
     device = x1.device
 
-    x0 = torch.randn_like(x1).to(device)  # noise endpoint
-    t = sample_timesteps(b, device)# mode=args.t_sampling, mean=0, std=1)
-    #t = resolution_shift(t, args.timestep_shift)
-
-    # broadcast t over the non-batch dims
+    x0 = torch.randn_like(x1)
+    t = sample_timesteps(b, device, mode=args.t_sampling, mean=args.t_mean, std=args.t_std)  # (B,)
     t_ = t.view(b, *([1] * (x1.dim() - 1)))
 
-    x_t = (1.0 - t_) * x0 + t_ * x1
-    target_v = x1 - x0  # constant velocity along the straight-line path
-    
-   
-    
-    #print(mask_shape)
-    mask_exp = (~(mask_shape.bool()))[:, None, :, None, None].bool()
-    #print("m exp",mask_exp.shape,mask_exp[0])
-    #plt_sequence_L(mask_exp[:1])
-    x_t = torch.where(mask_exp, x_t, x1)
-    #return x_t
-    
-    
-    #print("xt",x_t.shape,"t",t.shape,"hops",hops.shape,"mask",mask.shape,"r",r.shape)
-    r=r.to(torch.float)
-    #print(mask.unsqueeze(1).shape)
-    v_pred = model(x_t, t,hops, r, mask=mask.unsqueeze(1).bool())[0]
+    active_mask, attn_mask = sample_frame_mask(b, t_frames, device, args)
+    clean_mask = attn_mask & (~active_mask)  # attended but not the noise target
 
-    #loss = (v_pred - target_v).pow(2)
-    #loss = loss.mean(dim=list(range(1, loss.dim())))  # per-sample loss
-    loss=0
+    clean_b  = clean_mask.view(b, 1,t_frames, 1,1)
+    active_b = active_mask.view(b, 1,t_frames ,1,1)
+
+    x_noised = (1.0 - t_) * x0 + t_ * x1
+    x_t = torch.where(clean_b, x1,
+                       torch.where(active_b, x_noised, torch.zeros_like(x1)))
+
+    target_v = x1 - x0
     
-    # broadcast mask to full tensor shape
-    #mask_full = (~mask_exp).expand_as(x_t)  # (b, c, t, h, w)
-    
-    # squared error only where mask is True
-    diff = (target_v - v_pred) ** 2
-    masked_diff = diff * mask_exp  # zero out unmasked positions
-    
-    # average over only the valid (masked) elements
-    loss = masked_diff.sum() / mask.sum().clamp(min=1)
-    if loss_weighting == "none":
-        weight = 1.0
-    elif loss_weighting == "sd3":
-        # SD3-style weighting that up-weights mid-range t slightly;
-        # optional refinement, uniform weighting is a perfectly valid default.
+    #print(attn_mask)
+    #print(active_mask)
+    attn_mask=attn_mask.unsqueeze(1).unsqueeze(1).repeat_interleave(100,dim=-1)
+    attn_mask=torch.cat([torch.ones_like(attn_mask)[:,:,:,:1],attn_mask],dim=-1).repeat_interleave(attn_mask.size(-1),dim=-2)
+    attn_mask=torch.cat([torch.zeros_like(attn_mask)[:,:,:1,:],attn_mask],dim=-2)
+    #print("msk shape",attn_mask.shape)
+    v_pred = model(x_t, t, cond, r,attn_mask)[0]##########################important only if cls
+
+    loss = (v_pred - target_v).pow(2)
+    loss = loss.mean(dim=list(range(2, loss.dim())))  # -> (B, T)
+
+    if args.loss_weighting == "none":
+        weight = torch.ones_like(t)
+    elif args.loss_weighting == "sd3":
         weight = (t * (1.0 - t)).clamp_min(1e-3).reciprocal().sqrt()
         weight = weight / weight.mean()
     else:
-        raise ValueError(f"unknown loss weighting: {loss_weighting}")
+        raise ValueError(f"unknown loss weighting: {args.loss_weighting}")
+    weight = weight.view(b, 1)
 
-    return (loss * weight).sum()#,x_t,mask
+    target_mask = active_mask.float().reshape(b,1,t_frames,1,1)  # loss only on the frame being denoised
+    per_frame_loss = loss * weight * target_mask
+
+    denom = target_mask.sum().clamp_min(1.0)
+    return per_frame_loss.sum() / denom

@@ -37,14 +37,11 @@ class Attention(nn.Module):
         q = rearrange(q, 'b n (h d) -> b h n d', h=self.n_heads).clone()
         k = rearrange(k, 'b n (h d) -> b h n d', h=self.n_heads).clone()
         v = rearrange(v, 'b n (h d) -> b h n d', h=self.n_heads).clone()
-        if torch.is_tensor(mask):
-            mask=mask.clone()
+        
         # Use PyTorch's fused/memory‑efficient implementation.
         # FlashAttention will be used automatically if the hardware supports it.
-        #print("q:",q.shape,q.is_contiguous())
-        #print("v:",v.shape,v.is_contiguous())
-        #print("k:",k.shape,k.is_contiguous())
-        #print("mask:",mask.shape,mask.is_contiguous())
+        if torch.is_tensor(mask):
+            mask=mask.clone()
         out = torch.nn.functional.scaled_dot_product_attention(
             q, k, v, attn_mask=mask, dropout_p=0.0, is_causal=False
         )

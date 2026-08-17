@@ -13,7 +13,7 @@ dit_params:
   num_heads : 24
   head_dim : 64
   timestep_emb_dim : 768
-  video_time : 5
+  video_time : 4
   video_height : 40
   video_width : 40
   patch_height : 4

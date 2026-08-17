@@ -113,9 +113,9 @@ class DiTagent(nn.Module):
         nn.init.constant_(self.proj_out.bias, 0)
         self.num_steps=50
         ar=torch.tril(torch.ones(4,4)).repeat_interleave(100,dim=-1)
-        ar=torch.cat([torch.ones(ar.size(0),1),ar],dim=1)
-        self.register_buffer("AR_basemask",ar)
-        self.register_buffer("INTR_basemask",ar)
+        ar=torch.cat([torch.ones(ar.size(0),1),ar],dim=-1)
+        self.register_buffer("AR_basemask",ar.clone())
+        self.register_buffer("INTR_basemask",ar.clone())
         self.INTR_basemask[:,-100:]=1
         self.AR_basemask.contiguous().to(torch.bool)
         self.INTR_basemask.contiguous().to(torch.bool)
@@ -183,7 +183,7 @@ class DiTagent(nn.Module):
 
     @torch.no_grad()
     def euler_sample(self,xt, hop,target_reward, device,sample_range,sample_mode="AR"):
-        
+        self.eval()
         B,C,T,H,W=xt.shape
         num_steps=self.num_steps
         if sample_mode == "INTR":
@@ -199,24 +199,27 @@ class DiTagent(nn.Module):
         for frame in range(sample_range[0],sample_range[1]):
             for i in range(num_steps):
                 t = torch.full((xt.size(0),), i * dt, device=device)
-                v = self.forward(xt, t, hop,target_reward,mask=base_mask[frame-1])
+                v = self.forward(xt, t, hop,target_reward,mask=base_mask[frame-1])[0]
                 #print(v[0].shape)
-                xt[:,:,frame:frame+1,:,:] = (xt + v[0] * dt)[:,:,frame:frame+1,:,:]
+                xt[:,:,frame:frame+1,:,:] = (xt + v * dt)[:,:,frame:frame+1,:,:]
   
         self.train()
         return xt     
+        from torchvision.utils import make_grid
+    
     def forward(self, x, t,h,r,mask=None):
         # Patchify
         #print("r_shape",r.shape)
         out = self.patch_embed_layer(x)
         #print(out.shape)
-        
+        t=t*1000
         #print("patch_embd_out",out.shape)
         # Compute Timestep representation
         # t_emb -> (Batch, timestep_emb_dim)
         t_emb = get_time_embedding(torch.as_tensor(t,device=x.device).long(), self.timestep_emb_dim)
         h_emb = get_time_embedding(torch.as_tensor(h,device=x.device).long(), self.timestep_emb_dim)
         r_emb = self.get_reward_embedding(torch.as_tensor(r,device=x.device))
+        #r_emb = get_time_embedding(torch.as_tensor(r,device=x.device).long(), self.timestep_emb_dim)
         #print(t_emb.device,h_emb.device,r_emb.device)
         t_emb=torch.cat([t_emb,h_emb,r_emb],dim=-1)
         # (Batch, timestep_emb_dim) -> (Batch, hidden_size)
@@ -236,7 +239,7 @@ class DiTagent(nn.Module):
         # (B,patches,hidden_size) -> (B,patches,channels * patch_width * patch_height)
         cls=self.proj_out_cls(out[:,:1,:])
         out = self.proj_out(out[:,1:,:])
-        
+        #cls=0
         
         out = rearrange(out, 'b (nt nh nw) (pt ph pw c) -> b c (nt pt) (nh ph) (nw pw)',
                         ph=self.patch_height,
@@ -245,64 +248,4 @@ class DiTagent(nn.Module):
                         nt=self.nt,
                         nw=self.nw,
                         nh=self.nh)
-        return out,cls
-from torch.utils.data import TensorDataset, DataLoader
-def rectified_flow_loss(model: nn.Module, x1: torch.Tensor, hops,r,loss_weighting="sd3",device="cuda") -> torch.Tensor:
-    """
-    x1: clean data batch, shape (B, ...)
-    hops: hopsitioning passed straight through to the model (text embeds,
-          class labels, or None)
-    """
-    
-    b = x1.shape[0]
-    mask_shape=torch.randint(0,2,(b,4)).to(device)
-    mask=mask_shape.repeat_interleave(100,dim=-1).to(device)
-    mask=torch.cat([torch.ones(b,1).to(device),mask],dim=-1).to(device)
-    device = x1.device
-
-    x0 = torch.randn_like(x1).to(device)  # noise endpoint
-    t = sample_timesteps(b, device)# mode=args.t_sampling, mean=0, std=1)
-    #t = resolution_shift(t, args.timestep_shift)
-
-    # broadcast t over the non-batch dims
-    t_ = t.view(b, *([1] * (x1.dim() - 1)))
-
-    x_t = (1.0 - t_) * x0 + t_ * x1
-    target_v = x1 - x0  # constant velocity along the straight-line path
-    
-   
-   
-    #print(mask_shape)
-    mask_exp = mask_shape[:, None, :, None, None].bool()
-    x_t = torch.where(mask_exp, x1, x_t)
-    #return x_t
-    
-    
-    #print("xt",x_t.shape,"t",t.shape,"hops",hops.shape,"mask",mask.shape,"r",r.shape)
-    r=r.to(torch.float)
-    v_pred = model(x_t, t,hops, r, mask=mask.unsqueeze(1).unsqueeze(1))[0]
-
-    #loss = (v_pred - target_v).pow(2)
-    #loss = loss.mean(dim=list(range(1, loss.dim())))  # per-sample loss
-    loss=0
-    
-    # broadcast mask to full tensor shape
-    mask_full = (~mask_exp).expand_as(x_t)  # (b, c, t, h, w)
-    
-    # squared error only where mask is True
-    diff = (target_v - v_pred) ** 2
-    masked_diff = diff * mask_full  # zero out unmasked positions
-    
-    # average over only the valid (masked) elements
-    loss = masked_diff.sum() / mask_full.sum().clamp(min=1)
-    if loss_weighting == "none":
-        weight = 1.0
-    elif loss_weighting == "sd3":
-        # SD3-style weighting that up-weights mid-range t slightly;
-        # optional refinement, uniform weighting is a perfectly valid default.
-        weight = (t * (1.0 - t)).clamp_min(1e-3).reciprocal().sqrt()
-        weight = weight / weight.mean()
-    else:
-        raise ValueError(f"unknown loss weighting: {loss_weighting}")
-
-    return (loss * weight).sum()#,x_t,mask
+        return out,torch.nn.functional.tanh(cls)
