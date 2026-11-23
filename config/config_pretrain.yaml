@@ -1,0 +1,12 @@
+dataset_path: "C:/Users/moham/Desktop/lib/datasets/latentsph3x/"
+frame_dump_path: "../datasets/frame_dump/"
+vae_save_cp: "../cp/cp_vae/"
+vae_best_cp: "../cp/cp_vae/36/"
+encoded_latents_path: "../datasets/latents/"
+frame_dump_count : 3000
+phosphor_window: 8
+phosphor_decay: 0.9
+vae_sample_path: "../samples/vae_train_samples/"
+
+
+
