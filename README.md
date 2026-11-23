@@ -1,15 +1,13 @@
- 
-# World-Action Models in Interactive 2D Environments
-
-### Exploring predictive world models, temporal consistency, and action-grounded interaction
+# Homunculus
+### World-Action Models in Interactive 2D Environments
 
 <p align="center">
-  <em>Can an agent reliably act in a world that it can imagine?</em>
+  <em>Imagining possible worlds. Turning imagination into action.</em>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Research-World--Action%20Models-805ad5" />
-  <img src="https://img.shields.io/badge/Environment-2D%20Interactive%20Worlds-orange" />
+  <img src="https://img.shields.io/badge/Research-World--Action%20Models-8B5CF6" />
+  <img src="https://img.shields.io/badge/Environment-Interactive%202D-orange" />
   <img src="https://img.shields.io/badge/Status-Ongoing%20Research-yellow" />
 </p>
 
@@ -17,115 +15,46 @@
 
 ## About
 
-World-Action Models (WAMs) are an emerging approach to intelligent agents that connects generative world modeling with action generation. Rather than simply responding to observations, a WAM can predict how the world might evolve and use those predictions to inform its actions.
+World-Action Models (WAMs) offer an intuitive approach to building interactive agents by connecting generative world prediction with action generation. Rather than simply reacting to observations, an agent can imagine possible futures and use them to guide its actions.
 
-I find this paradigm particularly interesting because it offers an intuitive route toward agents that can anticipate consequences before acting.
+This idea is what inspired the name **Homunculus**: a hypothetical little entity that imagines, anticipates, and acts within a world. In this project, the analogy refers to the interplay between world imagination, action generation, and a coordinating algorithm—not an actual inner agent.
 
-However, several questions remain open. Can these models maintain consistent objects and interactions throughout generated sequences? Do their imagined futures accurately reflect the consequences of the agent's actions? And how reliably can an agent use these predictions in an interactive environment?
-
-This research explores these questions through the development and evaluation of WAM-based agents in **interactive 2D environments**.
-
-## Why 2D Environments?
-
-I use 2D environments as a relatively controlled and computationally accessible testbed for studying World-Action Models.
-
-Compared with complex 3D environments, they can offer:
-
-- **Greater experimental control:** Environment dynamics, interactions, and action spaces can be studied in more controlled settings.
-- **Lower computational overhead:** Experiments can be conducted without the same computational demands often associated with large-scale 3D environments.
-- **Easier analysis:** Object interactions, agent behavior, and temporal inconsistencies can be inspected more directly.
-
-The goal is not simply to transfer existing WAMs into 2D games. It is to use these environments to investigate their capabilities and limitations, and ultimately develop novel WAM-based agents.
-
-## Research Directions
-
-The broader research investigates several aspects of WAM-based interaction:
-
-- **Object persistence and temporal consistency:** Can video-based world models maintain object identity, existence, and coherent interactions across predicted frames?
-- **Action-grounded world prediction:** Do generated futures accurately represent the consequences of actions taken by the agent?
-- **Interactive and stochastic environments:** How reliable are WAMs when the environment contains unpredictable events and other independently moving entities?
-- **WAM-based agent development:** How can these observations inform the design of new agents and planning mechanisms?
-
-These are broader research directions, not claims that every aspect has already been implemented or evaluated.
-
-## Current Research Focus: Selection-Induced Optimism
-
-One of the problems currently under investigation concerns reward-conditioned WAM planning.
-
-When asked to imagine high-return futures, a WAM may generate complete-world trajectories containing unusually favorable stochastic events. These events may contribute to the imagined reward without being caused by the agent's actions.
-
-As a result, selecting actions based only on the desirability of generated futures can favor actions whose apparent success depends on favorable environmental realizations.
-
-**The current research question is:**
-
-*Does selecting desirable reward-conditioned futures lead an agent to overestimate the value of the actions inferred from them?*
-
-### Current Approach
-
-I am investigating a critic-guided candidate selection framework:
-
-```text
-Current Observation
-        |
-        v
-Reward-Conditioned Future Generation
-        |
-        v
-Multiple Candidate Futures
-        |
-        v
-Inverse Dynamics
-        |
-        v
-Candidate Action Sequences
-        |
-        v
-Offline Monte Carlo Return Estimator
-        |
-        v
-Value-Based Candidate Selection
-        |
-        v
-Execute First Action and Replan
-```
-
-The world model generates candidate futures, and an inverse dynamics model infers the corresponding actions. An offline-trained Monte Carlo return estimator then evaluates the first inferred action of each candidate.
-
-Only the first action of the selected sequence is executed. The agent receives a new observation and repeats the process.
-
-The critic is trained on PPO expert data from Procgen, using approximately one million transitions per game. Its target is the expected return under the dataset's continuation behavior, rather than an assumed optimal action-value function.
-
-### Current Status
-
-This investigation is ongoing. Experiments are being conducted across multiple Procgen environments.
-
-The optimism problem is one current research checkpoint within the broader thesis. Resolving or better understanding it may lead to further investigations into other limitations of WAMs and the development of additional WAM-based agents.
+Homunculus is an ongoing research project exploring the capabilities, limitations, and potential of World-Action Models in interactive 2D environments, with the broader goal of investigating and developing novel WAM-based agents.
 
 ---
 
-## Demonstrations
+## Homunculus in Action
 
-A look at the model's imagined futures and its behavior in actual interactive environments.
+### Imagining
 
-### 1. World-Model Generations
+*What might the world look like moments from now?*
 
-Visual predictions produced by the world model.
+Examples of visual predictions produced by the world model.
 
 <p align="center">
   <a href="assets/demos/world_generation.mp4">
-    <img src="assets/demos/world_generation.gif" width="80%" alt="World-model generation demonstration" />
+    <img src="assets/demos/bossfight1.gif" width="20%" alt="World-model generation demonstration" />
+  </a>
+ <a href="assets/demos/world_generation.mp4">
+    <img src="assets/demos/bossfight2.gif" width="20%" alt="World-model generation demonstration" />
+  </a>
+ <a href="assets/demos/world_generation.mp4">
+    <img src="assets/demos/bossfight3.gif" width="20%" alt="World-model generation demonstration" />
   </a>
 </p>
 
 <p align="center">
-  <em>Generated future observations.</em>
+  <em>Imagined future frames by world model in procgen's boss fight conditioned on high return.</em>
 </p>
 
-[Watch the full video](assets/demos/world_generation.mp4)
+[Mp4 versions of the video generations](assets/demos/world_generation.mp4)
 
-### 2. Agent Gameplay
 
-The agent interacting with the actual environment.
+### Acting
+
+*Imagined futures are only useful if an agent can act in the world.*
+
+Example of the agent interacting with the actual environment.
 
 <p align="center">
   <a href="assets/demos/samplechaser1.mp4">
@@ -143,29 +72,146 @@ The agent interacting with the actual environment.
   <em>Closed-loop agent-environment interaction in procgen's chaser.</em>
 </p>
 
-[Watch the mp4 videos](assets/demos/)
+[Mp4 versions of the game play footage](assets/demos/)
 
-### 3. Additional Demonstrations
 
-Further examples of candidate futures, action selection, and experiments will be added as the research progresses.
+---
+
+## Why 2D Environments?
+
+While World-Action Models offer an interesting paradigm for interactive agents, several fundamental questions remain regarding their reliability and capabilities.
+
+Video-based world models, for example, may struggle with object persistence, temporal consistency, and maintaining coherent interactions across generated frames. Furthermore, studying these systems in complex environments can make experimentation computationally expensive and difficult to control.
+
+I use interactive 2D environments as a more accessible and controlled testbed for studying these limitations.
+
+They provide several advantages:
+
+- **Experimental control:** Dynamics, interactions, and action spaces can be studied under more controlled conditions.
+- **Computational accessibility:** Experiments can be conducted with substantially lower computational overhead than many complex 3D setups.
+- **Interpretability:** Agent behavior, object interactions, and inconsistencies in generated futures can often be inspected more directly.
+- **Rapid experimentation:** New ideas and agent designs can be tested across diverse environments.
+
+The goal is not simply to deploy existing WAMs in 2D games, but to use these environments to better understand their behavior and investigate new agent designs that can be easily transferred to 3D environments. This is a central theme i have kept in mind during my experimentations and design investigations. I have been careful not to take shortcuts available in environments with low dimensional observations and actions.
+
+---
+
+## Research Directions
+
+The broader research explores questions surrounding World-Action Models and their use in interactive environments.
+
+### Temporal Consistency & Object Persistence
+
+Can a world model maintain object identity, existence, spatial consistency, and coherent interactions throughout its imagined future?
+
+### Action Grounding
+
+Do generated futures accurately represent the consequences of the actions inferred from them? How closely does imagined behavior correspond to actual environment dynamics?
+
+### Stochastic Environments
+
+How reliably can WAMs reason and act when the environment contains randomness and events that are not controlled by the agent?
+
+### WAM-Based Agent Development
+
+How can insights into WAM limitations inform the development of novel agents, planning mechanisms, and action-selection strategies?
+
+These are broader research directions. The specific problems being investigated and the methods developed may evolve as the project progresses.
+
+---
+
+## Current Research Focus
+### Selection-Induced Optimism in Reward-Conditioned Planning
+
+One of the problems currently under investigation concerns planning with reward-conditioned World-Action Models.
+
+When prompted to imagine desirable futures, a model may generate trajectories containing unusually favorable stochastic events. Such events can contribute to the imagined outcome without necessarily being caused by the agent's actions.
+
+Consequently, selecting actions based on the desirability of their associated generated futures may lead to overly optimistic decisions.
+
+The current investigation studies this potential mismatch between imagined outcomes and the expected consequences of executing their inferred actions.
+
+### Approach
+
+The current framework combines reward-conditioned future generation, inverse dynamics, and offline return estimation to select actions from imagined futures.
+
+All three components—the world model, inverse dynamics (ID) model, and return critic—are trained using the same offline dataset, collected by a PPO agent trained following the method from the paper *The Generalization Gap in Offline RL*. The dataset contains approximately one million transitions per Procgen game.
+
+The planning process operates as follows:
+
+1. **Future generation:** The world model generates multiple candidate future sequences conditioned on the current observation and desired reward.
+2. **Action inference:** The inverse dynamics model infers action sequences corresponding to the generated futures.
+3. **Candidate evaluation:** The critic estimates the return associated with the first inferred action of each candidate.
+4. **Selection:** The candidate with the highest estimated return is selected.
+5. **Execution and replanning:** Only the first action is executed. The agent observes the actual environment and repeats the process.
+
+```text
+       PPO Policy trained using the method in 
+       "The GeneralizationGap in Offline RL"
+                       |
+        Shared Offline PPO Dataset
+                       |
+          +------------+------------+
+          |            |            |
+          v            v            v
+     World Model   Inverse ID     Return
+       (WM)         Model         Critic
+          |            |            |
+          +------------+------------+
+                       |
+             Reward-Conditioned
+              Future Generation
+                       |
+                       v
+              Candidate Futures
+                       |
+                       v
+               Inferred Actions
+                       |
+                       v
+             Critic-Based Ranking
+                       |
+                       v
+              Execute First Action
+                       |
+                       v
+               Observe and Replan
+```
+
+The critic is trained using Monte Carlo returns from the dataset, estimating the return associated with a visual observation and candidate action under the dataset's continuation behavior, rather than assuming access to an optimal action-value function. Its reliability consequently depends on dataset coverage, partial observability, and generalization to candidate actions proposed by the WAM.
+
+
+### Current Status
+
+Experiments are currently underway across multiple Procgen environments.
+
+This problem represents one research checkpoint within the broader project. It is not the entirety of the thesis, but an investigation that may inform further study of WAM limitations and the development of additional WAM-based agents.
 
 ---
 
 ## Experimental Environment
 
-Current experiments use procedurally generated environments from [Procgen](https://github.com/openai/procgen).
+Current experiments use [Procgen](https://github.com/openai/procgen), a benchmark of procedurally generated environments designed for reinforcement learning.
 
-The repository contains the implementation and experimental artifacts associated with this ongoing research. See the project files for the available code, models, and experiment configurations.
+The environments provide a setting for studying agent behavior under varied layouts, dynamics, and stochastic outcomes.
+
+---
 
 ## Project Status
 
-<badge>Ongoing research</badge>
+<blockquote>
+Homunculus is an evolving research project. The implementations, experiments, and research questions are actively being developed.
+</blockquote>
 
-This repository documents an evolving research project within my Master's thesis at the Department of Computer Science, Shahid Beheshti University.
+Current work includes:
 
-The current implementation and experiments focus on reward-conditioned planning and selection-induced optimism. The broader research remains concerned with understanding WAM capabilities and limitations in interactive 2D environments and developing novel WAM-based agents.
+- Investigating WAM capabilities and limitations in interactive 2D environments.
+- Studying temporal consistency and action-grounded predictions.
+- Exploring reward-conditioned planning and selection-induced optimism.
+- Developing and evaluating novel WAM-based agent approaches.
+- Running experiments across procedurally generated environments.
 
-Experimental results, additional environments, and new research directions will be documented as the project develops.
+Further experiments, demonstrations, and research directions will be added as the project develops.
 
 ---
 
