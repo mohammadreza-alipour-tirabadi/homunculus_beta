@@ -129,15 +129,21 @@ The agent interacting with the actual environment.
 
 <p align="center">
   <a href="assets/demos/samplechaser1.mp4">
-    <img src="assets/demos/chaser1.gif" width="80%" alt="Chaser agent gameplay demonstration" />
+    <img src="assets/demos/chaser1.gif" width="20%" alt="Chaser agent gameplay demonstration" />
+  </a>
+ <a href="assets/demos/samplechaser2.mp4">
+    <img src="assets/demos/chaser2.gif" width="20%" alt="Chaser agent gameplay demonstration" />
+  </a>
+ <a href="assets/demos/samplechaser3.mp4">
+    <img src="assets/demos/chaser3.gif" width="20%" alt="Chaser agent gameplay demonstration" />
   </a>
 </p>
 
 <p align="center">
-  <em>Closed-loop agent-environment interaction.</em>
+  <em>Closed-loop agent-environment interaction in procgen's chaser.</em>
 </p>
 
-[Watch the full video](assets/demos/samplechaser1.mp4)
+[Watch the mp4 videos](assets/demos/)
 
 ### 3. Additional Demonstrations
 
