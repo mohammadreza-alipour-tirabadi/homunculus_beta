@@ -1,3 +1,12 @@
+<p align="center">
+  <img src="assets/logo/homunculus_logo3_1.png" width="720" alt="Homunculus logo"/>
+</p>
+
+<h1 align="center">Homunculus</h1>
+
+<p align="center">
+  <em>Imagining possible worlds. Turning imagination into action.</em>
+</p>
 # Homunculus
 ### World-Action Models in Interactive 2D Environments
 
