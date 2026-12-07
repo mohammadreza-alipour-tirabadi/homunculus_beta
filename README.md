@@ -24,7 +24,7 @@
 
 World-Action Models (WAMs) offer an intuitive approach to building interactive agents by connecting generative world prediction with action generation. Rather than simply reacting to observations, an agent can imagine possible futures and use them to guide its actions.
 
-This idea is what inspired the name **Homunculus**: a hypothetical little entity that imagines, anticipates, and acts within a world. In this project, the analogy refers to the interplay between world imagination, action generation, and a coordinating algorithm—not an actual inner agent.
+The project takes its name from the classical concept of the **homunculus**, a hypothetical miniature human or inner observer. The analogy resonated with the architecture of World-Action Models: a system that imagines possible futures and translates them into actions through a coordinating mechanism. While no literal inner agent exists, the metaphor captures the relationship between imagination and action that motivates this project.
 
 Homunculus is an ongoing research project exploring the capabilities, limitations, and potential of World-Action Models in interactive 2D environments, with the broader goal of investigating and developing novel WAM-based agents.
 
